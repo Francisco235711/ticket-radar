@@ -1,0 +1,2120 @@
+<!DOCTYPE html>
+<html lang="es" class="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ticket Radar — Rastreador de Gastos e Inflación Personal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],
+          }
+        }
+      }
+    };
+  </script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root {
+      --bg-canvas: #F7F6F2;
+      --bg-surface: #FFFFFF;
+      --bg-elevated: #F1EFE9;
+      --border-subtle: rgba(15, 23, 42, 0.08);
+      --border-strong: rgba(15, 23, 42, 0.15);
+      --text-primary: #0F172A;
+      --text-secondary: #475569;
+      --text-muted: #64748B;
+
+      /* Vibrant semantic palette */
+      --inflation-up: #DC2626;
+      --inflation-up-bg: rgba(220, 38, 38, 0.11);
+      --saving-down: #059669;
+      --saving-down-bg: rgba(5, 150, 105, 0.12);
+      --tax-amber: #D97706;
+      --tax-amber-bg: rgba(217, 119, 6, 0.13);
+      --ledger-accent: #2563EB;
+      --ledger-accent-2: #4F46E5;
+      --ledger-accent-bg: rgba(37, 99, 235, 0.11);
+      --store-violet: #7C3AED;
+      --store-violet-bg: rgba(124, 58, 237, 0.11);
+      --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    html.dark {
+      --bg-canvas: #0E1117;
+      --bg-surface: #161B24;
+      --bg-elevated: #1E2532;
+      --border-subtle: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text-primary: #F8FAFC;
+      --text-secondary: #94A3B8;
+      --text-muted: #64748B;
+
+      --inflation-up: #FB7185;
+      --inflation-up-bg: rgba(251, 113, 133, 0.15);
+      --saving-down: #34D399;
+      --saving-down-bg: rgba(52, 211, 153, 0.15);
+      --tax-amber: #FBBF24;
+      --tax-amber-bg: rgba(251, 191, 36, 0.15);
+      --ledger-accent: #60A5FA;
+      --ledger-accent-2: #818CF8;
+      --ledger-accent-bg: rgba(96, 165, 250, 0.16);
+      --store-violet: #A78BFA;
+      --store-violet-bg: rgba(167, 139, 250, 0.16);
+    }
+
+    body {
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .surface-card {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    }
+
+    .surface-elevated {
+      background-color: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .brand-gradient {
+      background: linear-gradient(135deg, #2563EB 0%, #4F46E5 55%, #7C3AED 100%);
+    }
+
+    .hero-banner {
+      background: linear-gradient(135deg, rgba(37, 99, 235, 0.10) 0%, rgba(124, 58, 237, 0.09) 52%, rgba(5, 150, 105, 0.08) 100%);
+      border: 1px solid color-mix(in srgb, var(--ledger-accent) 22%, var(--border-subtle));
+    }
+
+    html.dark .hero-banner {
+      background: linear-gradient(135deg, rgba(37, 99, 235, 0.18) 0%, rgba(124, 58, 237, 0.16) 52%, rgba(5, 150, 105, 0.14) 100%);
+    }
+
+    .receipt-serrated-top {
+      background-image: radial-gradient(circle at 8px 0, transparent 5px, var(--bg-elevated) 5.5px);
+      background-size: 16px 10px;
+      background-repeat: repeat-x;
+    }
+
+    .gpu-transition {
+      transition: transform 200ms var(--ease-out-expo), opacity 200ms var(--ease-out-expo);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .gpu-transition {
+        transition: none !important;
+      }
+    }
+
+    /* Leaflet dark mode & container integration */
+    html.dark .leaflet-tile-pane {
+      filter: invert(92%) hue-rotate(180deg) brightness(94%) contrast(92%);
+    }
+    .leaflet-container {
+      background: var(--bg-elevated);
+      font-family: inherit;
+      z-index: 1;
+    }
+    .store-pin {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 9999px;
+      font-size: 11px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      border: 2px solid var(--store-violet);
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.18);
+      white-space: nowrap;
+      transform: translate(-50%, -50%);
+    }
+    .store-pin.active {
+      background: linear-gradient(135deg, #2563EB, #7C3AED);
+      border-color: #ffffff;
+      color: #ffffff;
+    }
+
+    /* Custom scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; }
+  </style>
+</head>
+<body class="min-h-screen">
+  <div class="flex min-h-screen">
+    <!-- Desktop Sidebar -->
+    <aside class="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 border-r" style="background-color: var(--bg-canvas); border-color: var(--border-subtle);">
+      <div class="flex items-center gap-3 px-5 h-16 border-b" style="border-color: var(--border-subtle);">
+        <div class="w-9 h-9 rounded-xl flex items-center justify-center text-white brand-gradient shadow-sm">
+          <i data-lucide="receipt-text" class="w-4 h-4"></i>
+        </div>
+        <div>
+          <div class="text-sm font-extrabold tracking-tight leading-none">Ticket Radar</div>
+          <div class="text-[11px] mt-0.5 font-medium" style="color: var(--text-muted);">Gastos e IPC personal</div>
+        </div>
+      </div>
+
+      <nav class="flex-1 px-3 py-4 space-y-1.5" aria-label="Navegación principal">
+        <button data-nav="resumen" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold gpu-transition">
+          <i data-lucide="book-open-check" class="w-4 h-4"></i>
+          <span>Resumen</span>
+        </button>
+        <button data-nav="productos" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold gpu-transition">
+          <i data-lucide="shopping-basket" class="w-4 h-4"></i>
+          <span>Productos</span>
+        </button>
+        <button data-nav="mapa" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold gpu-transition">
+          <i data-lucide="map-pin" class="w-4 h-4"></i>
+          <span>Mapa</span>
+        </button>
+        <button data-nav="analitica" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold gpu-transition">
+          <i data-lucide="line-chart" class="w-4 h-4"></i>
+          <span>Analítica</span>
+        </button>
+      </nav>
+
+      <div class="p-4 border-t space-y-2" style="border-color: var(--border-subtle);">
+        <button id="sidebar-import-btn" class="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-bold text-white brand-gradient shadow-sm gpu-transition hover:opacity-95">
+          <i data-lucide="file-plus-2" class="w-3.5 h-3.5"></i>
+          <span>Importar ticket (JSON)</span>
+        </button>
+        <button id="sidebar-export-btn" class="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold surface-card gpu-transition hover:opacity-85">
+          <i data-lucide="download" class="w-3.5 h-3.5" style="color: var(--ledger-accent);"></i>
+          <span>Exportar tickets.json</span>
+        </button>
+        <div class="text-[11px] px-1 pt-1 flex items-center justify-between font-medium" style="color: var(--text-muted);">
+          <span id="sidebar-ticket-count" class="tabular-nums">0 tickets</span>
+          <span>v1.0.0</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="flex-1 md:pl-64 flex flex-col min-w-0 pb-24 md:pb-10">
+      <!-- TopBar -->
+      <header class="sticky top-0 z-20 h-16 px-4 sm:px-6 flex items-center justify-between border-b backdrop-blur-md" style="background-color: color-mix(in srgb, var(--bg-canvas) 88%, transparent); border-color: var(--border-subtle);">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="md:hidden w-8 h-8 rounded-lg flex items-center justify-center text-white brand-gradient shrink-0 shadow-sm">
+            <i data-lucide="receipt-text" class="w-4 h-4"></i>
+          </div>
+          <h1 id="page-title" class="text-base sm:text-lg font-extrabold tracking-tight truncate">Resumen contable</h1>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <select id="period-select" aria-label="Filtrar período" class="text-xs sm:text-sm font-semibold rounded-xl px-3 py-1.5 surface-card tabular-nums focus:outline-none">
+            <option value="all">Todo el historial</option>
+          </select>
+
+          <button id="topbar-import-btn" class="md:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white brand-gradient shadow-sm">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            <span>JSON</span>
+          </button>
+
+          <button id="theme-toggle" aria-label="Cambiar tema claro u oscuro" class="p-2 rounded-xl surface-card gpu-transition hover:opacity-80">
+            <i id="theme-icon-sun" data-lucide="sun" class="w-4 h-4 hidden" style="color: var(--tax-amber);"></i>
+            <i id="theme-icon-moon" data-lucide="moon" class="w-4 h-4" style="color: var(--ledger-accent);"></i>
+          </button>
+        </div>
+      </header>
+
+      <!-- Views Container -->
+      <main class="flex-1 px-4 sm:px-6 py-5 max-w-6xl w-full mx-auto space-y-6">
+        <!-- VIEW: RESUMEN -->
+        <section id="view-resumen" class="view-section space-y-6">
+          <!-- Colorful Status / Onboarding Banner when empty -->
+          <div id="empty-hero-banner" class="hidden hero-banner rounded-2xl p-5 sm:p-6">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div class="space-y-1.5 max-w-2xl">
+                <div class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full text-white brand-gradient">
+                  <i data-lucide="sparkles" class="w-3 h-3"></i>
+                  <span>Listo para tus tickets reales</span>
+                </div>
+                <h2 class="text-lg sm:text-xl font-extrabold tracking-tight">Tu libro diario está limpio y sin datos ficticios</h2>
+                <p class="text-xs sm:text-sm leading-relaxed" style="color: var(--text-secondary);">
+                  Cada vez que analices una foto de ticket con Gemini, importá el JSON aquí (o recibí esta página ya actualizada) para ver tu inflación personal, la tira de cada ticket, la carga impositiva y el mapa real de tus comercios.
+                </p>
+              </div>
+              <div class="flex flex-wrap gap-2 shrink-0">
+                <button id="hero-import-btn" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white brand-gradient shadow-sm hover:opacity-95">
+                  <i data-lucide="file-plus-2" class="w-4 h-4"></i>
+                  <span>Importar primer ticket</span>
+                </button>
+                <button id="hero-copy-prompt-btn" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold surface-card hover:opacity-85">
+                  <i data-lucide="copy" class="w-3.5 h-3.5" style="color: var(--ledger-accent);"></i>
+                  <span>Copiar prompt Gemini</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Ledger Summary Strip -->
+          <div id="ledger-summary-strip" class="surface-card rounded-2xl overflow-hidden"></div>
+
+          <!-- Two-column layout: Movers + Recent Tickets -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <!-- Inflation Movers -->
+            <div class="lg:col-span-5">
+              <div class="surface-card rounded-2xl p-4 sm:p-5 h-full">
+                <div class="flex items-center justify-between mb-3">
+                  <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background-color: var(--inflation-up-bg); color: var(--inflation-up);">
+                      <i data-lucide="trending-up" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                      <h2 class="text-sm font-bold">Pulso de precios</h2>
+                      <p class="text-xs" style="color: var(--text-secondary);">Variación frente a tu compra anterior</p>
+                    </div>
+                  </div>
+                  <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full surface-elevated tabular-nums" id="movers-count-badge">0 comparables</span>
+                </div>
+                <div id="inflation-movers-list" class="divide-y" style="border-color: var(--border-subtle);"></div>
+              </div>
+            </div>
+
+            <!-- Recent Tickets -->
+            <div class="lg:col-span-7">
+              <div class="surface-card rounded-2xl p-4 sm:p-5 h-full">
+                <div class="flex items-center justify-between mb-3">
+                  <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background-color: var(--ledger-accent-bg); color: var(--ledger-accent);">
+                      <i data-lucide="receipt" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                      <h2 class="text-sm font-bold">Tickets recientes</h2>
+                      <p class="text-xs" style="color: var(--text-secondary);">Tocá cualquier compra para abrir la tira y su inflación unitaria</p>
+                    </div>
+                  </div>
+                  <button id="btn-goto-products" class="text-xs font-bold hover:underline" style="color: var(--ledger-accent);">Ver productos</button>
+                </div>
+                <div id="recent-tickets-list" class="space-y-2.5"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: PRODUCTOS -->
+        <section id="view-productos" class="view-section hidden space-y-5">
+          <div class="surface-card rounded-2xl p-4">
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              <div class="sm:col-span-5 relative">
+                <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2" style="color: var(--text-muted);"></i>
+                <input id="product-search" type="text" placeholder="Buscar producto o marca (sin acentos)..." class="w-full pl-9 pr-3 py-2 text-sm rounded-xl surface-elevated focus:outline-none" />
+              </div>
+              <div class="sm:col-span-3">
+                <select id="filter-store" class="w-full px-3 py-2 text-sm rounded-xl surface-elevated focus:outline-none">
+                  <option value="all">Todos los comercios</option>
+                </select>
+              </div>
+              <div class="sm:col-span-2">
+                <select id="filter-category" class="w-full px-3 py-2 text-sm rounded-xl surface-elevated focus:outline-none">
+                  <option value="all">Categorías</option>
+                </select>
+              </div>
+              <div class="sm:col-span-2">
+                <select id="filter-sort" class="w-full px-3 py-2 text-sm rounded-xl surface-elevated focus:outline-none">
+                  <option value="delta_desc">Mayor suba</option>
+                  <option value="delta_asc">Mayor baja</option>
+                  <option value="price_desc">Mayor precio</option>
+                  <option value="recent">Más reciente</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Desktop Table -->
+          <div id="products-table-wrap" class="hidden md:block surface-card rounded-2xl overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b text-[11px] uppercase tracking-wider" style="border-color: var(--border-subtle); color: var(--text-muted); background-color: var(--bg-elevated);">
+                    <th class="py-3 px-4 font-bold">Producto</th>
+                    <th class="py-3 px-4 font-bold">Categoría</th>
+                    <th class="py-3 px-4 font-bold text-right">Último precio</th>
+                    <th class="py-3 px-4 font-bold text-right">Normalizado</th>
+                    <th class="py-3 px-4 font-bold text-right">Var. previa</th>
+                    <th class="py-3 px-4 font-bold text-right">Acumulada</th>
+                    <th class="py-3 px-4 font-bold text-right">Compras</th>
+                  </tr>
+                </thead>
+                <tbody id="products-table-body" class="divide-y text-sm" style="border-color: var(--border-subtle);"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Mobile Cards -->
+          <div id="products-mobile-cards" class="md:hidden space-y-2.5"></div>
+          <div id="products-empty" class="hidden surface-card rounded-2xl p-10 text-center space-y-2">
+            <div class="w-11 h-11 rounded-2xl mx-auto flex items-center justify-center" style="background-color: var(--ledger-accent-bg); color: var(--ledger-accent);">
+              <i data-lucide="shopping-basket" class="w-5 h-5"></i>
+            </div>
+            <p class="text-sm font-bold">Todavía no hay productos registrados</p>
+            <p class="text-xs max-w-md mx-auto" style="color: var(--text-secondary);">Cuando importes tus tickets reales, acá vas a poder buscar cualquier producto, comparar su precio por kg o litro y seguir su historial.</p>
+          </div>
+        </section>
+
+        <!-- VIEW: MAPA -->
+        <section id="view-mapa" class="view-section hidden space-y-4">
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-8 surface-card rounded-2xl overflow-hidden">
+              <div id="leaflet-map" class="w-full h-[420px] sm:h-[490px]"></div>
+            </div>
+            <div class="lg:col-span-4 surface-card rounded-2xl p-4 flex flex-col max-h-[490px]">
+              <div class="flex items-center justify-between mb-3">
+                <div class="flex items-center gap-2">
+                  <div class="w-7 h-7 rounded-lg flex items-center justify-center" style="background-color: var(--store-violet-bg); color: var(--store-violet);">
+                    <i data-lucide="map-pinned" class="w-4 h-4"></i>
+                  </div>
+                  <h2 class="text-sm font-bold">Locales visitados</h2>
+                </div>
+                <span id="map-stores-count" class="text-xs font-semibold tabular-nums" style="color: var(--text-muted);"></span>
+              </div>
+              <div id="map-stores-list" class="space-y-2 overflow-y-auto pr-1 flex-1"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: ANALÍTICA -->
+        <section id="view-analitica" class="view-section hidden space-y-5">
+          <!-- Chart 1: Product Price Trend -->
+          <div class="surface-card rounded-2xl p-4 sm:p-5">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+              <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background-color: var(--ledger-accent-bg); color: var(--ledger-accent);">
+                  <i data-lucide="activity" class="w-4 h-4"></i>
+                </div>
+                <div>
+                  <h2 class="text-sm font-bold">Evolución de precios por producto</h2>
+                  <p class="text-xs" style="color: var(--text-secondary);">Seleccioná los productos a comparar en la línea temporal</p>
+                </div>
+              </div>
+              <div id="analytics-product-chips" class="flex flex-wrap gap-1.5"></div>
+            </div>
+            <div class="relative h-72">
+              <canvas id="chart-price-trend"></canvas>
+              <div id="empty-chart-trend" class="hidden absolute inset-0 flex flex-col items-center justify-center text-center p-4 rounded-xl surface-elevated">
+                <i data-lucide="line-chart" class="w-6 h-6 mb-2" style="color: var(--ledger-accent);"></i>
+                <div class="text-xs font-bold">Sin series de precios todavía</div>
+                <div class="text-[11px] mt-0.5" style="color: var(--text-secondary);">Importá tus tickets para graficar la evolución de cada producto.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Chart 2 & 3: Taxes Breakdown + Store Spend -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div class="lg:col-span-7 surface-card rounded-2xl p-4 sm:p-5">
+              <div class="flex items-center justify-between gap-2 mb-4">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background-color: var(--tax-amber-bg); color: var(--tax-amber);">
+                    <i data-lucide="landmark" class="w-4 h-4"></i>
+                  </div>
+                  <div>
+                    <h2 class="text-sm font-bold">Evolución y desglose de impuestos</h2>
+                    <p class="text-xs" style="color: var(--text-secondary);">IVA 21%, IVA 10.5%, Percepciones IIBB y Tasas</p>
+                  </div>
+                </div>
+                <span id="analytics-tax-ratio" class="text-xs font-bold px-2.5 py-1 rounded-full tabular-nums shrink-0" style="background-color: var(--tax-amber-bg); color: var(--tax-amber);"></span>
+              </div>
+              <div class="relative h-72">
+                <canvas id="chart-taxes-breakdown"></canvas>
+                <div id="empty-chart-taxes" class="hidden absolute inset-0 flex flex-col items-center justify-center text-center p-4 rounded-xl surface-elevated">
+                  <i data-lucide="landmark" class="w-6 h-6 mb-2" style="color: var(--tax-amber);"></i>
+                  <div class="text-xs font-bold">Sin datos fiscales aún</div>
+                  <div class="text-[11px] mt-0.5" style="color: var(--text-secondary);">Aquí verás cuánto pagás en IVA, percepciones y tasas en cada compra.</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="lg:col-span-5 surface-card rounded-2xl p-4 sm:p-5">
+              <div class="flex items-center gap-2.5 mb-4">
+                <div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background-color: var(--saving-down-bg); color: var(--saving-down);">
+                  <i data-lucide="pie-chart" class="w-4 h-4"></i>
+                </div>
+                <div>
+                  <h2 class="text-sm font-bold">Gasto por comercio</h2>
+                  <p class="text-xs" style="color: var(--text-secondary);">Distribución del período seleccionado</p>
+                </div>
+              </div>
+              <div class="relative h-72">
+                <canvas id="chart-store-spend"></canvas>
+                <div id="empty-chart-stores" class="hidden absolute inset-0 flex flex-col items-center justify-center text-center p-4 rounded-xl surface-elevated">
+                  <i data-lucide="store" class="w-6 h-6 mb-2" style="color: var(--saving-down);"></i>
+                  <div class="text-xs font-bold">Sin comercios cargados</div>
+                  <div class="text-[11px] mt-0.5" style="color: var(--text-secondary);">El reparto por local aparecerá automáticamente con tu primer ticket.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 h-16 px-2 border-t grid grid-cols-4 items-center backdrop-blur-md" style="background-color: color-mix(in srgb, var(--bg-surface) 94%, transparent); border-color: var(--border-subtle);" aria-label="Navegación móvil">
+    <button data-nav="resumen" class="mobile-nav-btn flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-semibold gpu-transition">
+      <i data-lucide="book-open-check" class="w-4 h-4"></i>
+      <span>Resumen</span>
+    </button>
+    <button data-nav="productos" class="mobile-nav-btn flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-semibold gpu-transition">
+      <i data-lucide="shopping-basket" class="w-4 h-4"></i>
+      <span>Productos</span>
+    </button>
+    <button data-nav="mapa" class="mobile-nav-btn flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-semibold gpu-transition">
+      <i data-lucide="map-pin" class="w-4 h-4"></i>
+      <span>Mapa</span>
+    </button>
+    <button data-nav="analitica" class="mobile-nav-btn flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-semibold gpu-transition">
+      <i data-lucide="line-chart" class="w-4 h-4"></i>
+      <span>Analítica</span>
+    </button>
+  </nav>
+
+  <!-- Drawer Backdrop -->
+  <div id="drawer-backdrop" class="fixed inset-0 z-40 bg-black/45 hidden opacity-0 gpu-transition"></div>
+
+  <!-- Signature Drawer: Receipt Detail Sheet -->
+  <aside id="receipt-drawer" class="fixed z-50 inset-x-0 bottom-0 md:inset-y-0 md:left-auto md:right-0 md:w-[460px] max-h-[88vh] md:max-h-none rounded-t-2xl md:rounded-none md:border-l surface-card flex flex-col hidden translate-y-full md:translate-y-0 md:translate-x-full gpu-transition" aria-label="Detalle del ticket">
+    <div class="w-10 h-1 rounded-full mx-auto mt-2.5 mb-1 md:hidden" style="background-color: var(--border-strong);"></div>
+    <div class="px-5 py-4 border-b flex items-start justify-between gap-3" style="border-color: var(--border-subtle);">
+      <div>
+        <div class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--ledger-accent);">Tira de Ticket + Pulso Unitario</div>
+        <h3 id="rd-store-name" class="text-base font-extrabold mt-0.5"></h3>
+        <div id="rd-meta" class="text-xs mt-0.5 tabular-nums" style="color: var(--text-secondary);"></div>
+      </div>
+      <button id="rd-close" aria-label="Cerrar detalle de ticket" class="p-1.5 rounded-lg surface-elevated hover:opacity-80">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div id="rd-body" class="flex-1 overflow-y-auto p-5 space-y-4"></div>
+  </aside>
+
+  <!-- Product History Drawer -->
+  <aside id="product-drawer" class="fixed z-50 inset-x-0 bottom-0 md:inset-y-0 md:left-auto md:right-0 md:w-[460px] max-h-[88vh] md:max-h-none rounded-t-2xl md:rounded-none md:border-l surface-card flex flex-col hidden translate-y-full md:translate-y-0 md:translate-x-full gpu-transition" aria-label="Historial del producto">
+    <div class="w-10 h-1 rounded-full mx-auto mt-2.5 mb-1 md:hidden" style="background-color: var(--border-strong);"></div>
+    <div class="px-5 py-4 border-b flex items-start justify-between gap-3" style="border-color: var(--border-subtle);">
+      <div>
+        <div id="pd-category" class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--ledger-accent);"></div>
+        <h3 id="pd-name" class="text-base font-extrabold mt-0.5"></h3>
+        <div id="pd-sub" class="text-xs mt-0.5 tabular-nums" style="color: var(--text-secondary);"></div>
+      </div>
+      <button id="pd-close" aria-label="Cerrar historial de producto" class="p-1.5 rounded-lg surface-elevated hover:opacity-80">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div id="pd-body" class="flex-1 overflow-y-auto p-5 space-y-4"></div>
+  </aside>
+
+  <!-- Store Detail Drawer -->
+  <aside id="store-drawer" class="fixed z-50 inset-x-0 bottom-0 md:inset-y-0 md:left-auto md:right-0 md:w-[440px] max-h-[88vh] md:max-h-none rounded-t-2xl md:rounded-none md:border-l surface-card flex flex-col hidden translate-y-full md:translate-y-0 md:translate-x-full gpu-transition" aria-label="Detalle del comercio">
+    <div class="w-10 h-1 rounded-full mx-auto mt-2.5 mb-1 md:hidden" style="background-color: var(--border-strong);"></div>
+    <div class="px-5 py-4 border-b flex items-start justify-between gap-3" style="border-color: var(--border-subtle);">
+      <div>
+        <div id="sd-category" class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--store-violet);"></div>
+        <h3 id="sd-name" class="text-base font-extrabold mt-0.5"></h3>
+        <div id="sd-address" class="text-xs mt-0.5" style="color: var(--text-secondary);"></div>
+      </div>
+      <button id="sd-close" aria-label="Cerrar detalle de comercio" class="p-1.5 rounded-lg surface-elevated hover:opacity-80">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div id="sd-body" class="flex-1 overflow-y-auto p-5 space-y-4"></div>
+  </aside>
+
+  <!-- Import Ticket Modal -->
+  <div id="import-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+    <div class="surface-card rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 border-b flex items-center justify-between" style="border-color: var(--border-subtle);">
+        <div>
+          <h3 class="text-base font-extrabold">Importar ticket desde Gemini (JSON)</h3>
+          <p class="text-xs mt-0.5" style="color: var(--text-secondary);">Pegá el JSON extraído de tu foto de ticket o subí tu archivo tickets.json</p>
+        </div>
+        <button id="import-close" aria-label="Cerrar modal" class="p-1.5 rounded-lg surface-elevated hover:opacity-80">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4 flex-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold surface-elevated cursor-pointer hover:opacity-85">
+            <i data-lucide="upload" class="w-3.5 h-3.5" style="color: var(--ledger-accent);"></i>
+            <span>Subir archivo .json</span>
+            <input id="import-file-input" type="file" accept=".json,application/json" class="hidden" />
+          </label>
+          <button id="btn-copy-gemini-prompt" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold surface-elevated hover:opacity-85">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5" style="color: var(--store-violet);"></i>
+            <span>Copiar prompt plantilla para Gemini</span>
+          </button>
+          <button id="btn-clear-all" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold surface-elevated hover:opacity-85 ml-auto" style="color: var(--inflation-up);">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            <span>Vaciar historial</span>
+          </button>
+        </div>
+
+        <div id="clear-confirm-bar" class="hidden rounded-xl p-3 flex items-center justify-between gap-2 text-xs" style="background-color: var(--inflation-up-bg); color: var(--inflation-up);">
+          <span class="font-semibold">¿Seguro que querés borrar todos los tickets guardados en este navegador?</span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button id="btn-clear-cancel" class="px-2.5 py-1 rounded-lg surface-card font-semibold" style="color: var(--text-primary);">No</button>
+            <button id="btn-clear-confirm" class="px-2.5 py-1 rounded-lg font-bold text-white" style="background-color: var(--inflation-up);">Sí, vaciar</button>
+          </div>
+        </div>
+
+        <textarea id="import-json-textarea" rows="9" placeholder='Pegá aquí un objeto {"stores": [...], "tickets": [...]} o un ticket individual...' class="w-full p-3.5 text-xs font-mono rounded-xl surface-elevated focus:outline-none"></textarea>
+
+        <div id="import-feedback" class="hidden rounded-xl p-3 text-xs font-semibold"></div>
+      </div>
+
+      <div class="px-5 py-3.5 border-t flex items-center justify-end gap-2" style="border-color: var(--border-subtle);">
+        <button id="import-cancel" class="px-4 py-2 rounded-xl text-xs font-semibold surface-elevated hover:opacity-80">Cancelar</button>
+        <button id="import-submit" class="px-4 py-2 rounded-xl text-xs font-bold text-white brand-gradient hover:opacity-95">Validar y fusionar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 hidden px-4 py-2.5 rounded-xl text-xs font-bold text-white shadow-lg gpu-transition brand-gradient"></div>
+
+  <script>
+    // =========================================================================
+    // 1. CLEAN INITIAL STATE (ZERO FAKE DATA — READY FOR REAL TICKETS)
+    // =========================================================================
+    const INITIAL_DATA = {
+      schema_version: "1.0.0",
+      default_currency: "ARS",
+      updated_at: "2026-12-15T02:26:00-03:00",
+      stores: [
+        {
+          id: "store-atomo-ballofet-sur",
+          name: "Átomo Ballofet Sur (Suc. 155)",
+          chain: "Átomo",
+          category: "Supermercado",
+          address: "Av. Balloffet Sur 2661",
+          city: "San Rafael, Mendoza",
+          coordinates: { lat: -34.629141, lng: -68.358706 }
+        },
+        {
+          id: "store-autoservicio-del-cuadro",
+          name: "Autoservicio del Cuadro",
+          chain: "Autoservicio del Cuadro",
+          category: "Autoservicio",
+          address: "Ruta Provincial 144 Km 669",
+          city: "Cuadro Benegas, Mendoza",
+          coordinates: { lat: -34.622745, lng: -68.439981 }
+        }
+      ],
+      tickets: [
+        {
+          id: "tkt-2026-11-30-atomo-155",
+          date: "2026-11-30T11:28:11-03:00",
+          store_id: "store-atomo-ballofet-sur",
+          receipt_number: "09283-00171748",
+          currency: "ARS",
+          payment_method: "cash",
+          totals: {
+            subtotal_net: 6240.52,
+            discounts_total: 0,
+            taxes_total: 1310.48,
+            grand_total: 7551.0
+          },
+          taxes: [
+            {
+              type: "IVA",
+              label: "IVA 21% (Ley 27.743)",
+              rate_percent: 21,
+              taxable_base: 6240.52,
+              amount: 1310.48
+            }
+          ],
+          items: [
+            {
+              product_key: "desodorante-bolilla-rexona-v8-50ml",
+              raw_name: "DESODOR.BOLILLA REXONA H.V8 50 ML.",
+              display_name: "Desodorante Bolilla Rexona V8 50ml",
+              brand: "Rexona",
+              category: "Higiene personal",
+              quantity: 1,
+              unit: "u",
+              package_size: { value: 50, unit: "ml" },
+              unit_price: 2054.0,
+              discount: 0,
+              line_total: 2054.0,
+              tax_rate_percent: 21
+            },
+            {
+              product_key: "arroz-largo-fino-tio-carlos-1kg",
+              raw_name: "ARROZ L.FINO TIO CARLOS 00000 1000 GRS",
+              display_name: "Arroz Largo Fino Tío Carlos 1kg",
+              brand: "Tío Carlos",
+              category: "Almacén",
+              quantity: 1,
+              unit: "u",
+              package_size: { value: 1000, unit: "g" },
+              unit_price: 1699.0,
+              discount: 0,
+              line_total: 1699.0,
+              tax_rate_percent: 21
+            },
+            {
+              product_key: "leche-uat-ilolay-entera-1l",
+              raw_name: "LECHE U.A.T. ILOLAY ENTERA 1000 CC.",
+              display_name: "Leche UAT Ilolay Entera 1L",
+              brand: "Ilolay",
+              category: "Lácteos",
+              quantity: 2,
+              unit: "u",
+              package_size: { value: 1000, unit: "ml" },
+              unit_price: 1899.0,
+              discount: 0,
+              line_total: 3798.0,
+              tax_rate_percent: 21
+            }
+          ],
+          notes: "Factura B · Millán S.A. · Pago en efectivo ($10.000, vuelto $2.449)",
+          source: { extracted_by: "gemini", confidence: 0.99 }
+        },
+        {
+          id: "tkt-2026-12-14-autoservicio-cuadro",
+          date: "2026-12-14T12:00:00-03:00",
+          store_id: "store-autoservicio-del-cuadro",
+          receipt_number: "B 00002-00013204",
+          currency: "ARS",
+          payment_method: "debit_card",
+          totals: {
+            subtotal_net: 19354.19,
+            discounts_total: 0,
+            taxes_total: 4064.38,
+            grand_total: 23418.57
+          },
+          taxes: [
+            {
+              type: "IVA",
+              label: "IVA Contenido (Ley 27.743)",
+              rate_percent: 21,
+              taxable_base: 19354.19,
+              amount: 4064.38
+            }
+          ],
+          items: [
+            {
+              product_key: "queso-cremoso-la-serenisima-kg",
+              raw_name: "QUESO CREMOSO LA SERENISIMA",
+              display_name: "Queso Cremoso La Serenísima (por kg)",
+              brand: "La Serenísima",
+              category: "Lácteos",
+              quantity: 0.38,
+              unit: "kg",
+              package_size: { value: 1, unit: "kg" },
+              unit_price: 14474.63,
+              discount: 0,
+              line_total: 5500.36,
+              tax_rate_percent: 21
+            },
+            {
+              product_key: "pan-casero-bollito-kg",
+              raw_name: "PAN CASERO BOLLITO",
+              display_name: "Pan Casero Bollito (por kg)",
+              brand: "Panadería",
+              category: "Panadería",
+              quantity: 0.565,
+              unit: "kg",
+              package_size: { value: 1, unit: "kg" },
+              unit_price: 2800.0,
+              discount: 0,
+              line_total: 1582.0,
+              tax_rate_percent: 21
+            },
+            {
+              product_key: "fideos-la-providencia-nido-tagliatelle-500g",
+              raw_name: "LA PROVIDENCIA NIDO TAGLIATELLE X 500G",
+              display_name: "Fideos La Providencia Nido Tagliatelle 500g",
+              brand: "La Providencia",
+              category: "Almacén",
+              quantity: 1,
+              unit: "u",
+              package_size: { value: 500, unit: "g" },
+              unit_price: 1520.4,
+              discount: 0,
+              line_total: 1520.4,
+              tax_rate_percent: 21
+            },
+            {
+              product_key: "ajo-triturado-reina-mora",
+              raw_name: "REINA MORA AJO TRITURADO DESHIDRTADO",
+              display_name: "Ajo Triturado Deshidratado Reina Mora",
+              brand: "Reina Mora",
+              category: "Almacén",
+              quantity: 1,
+              unit: "u",
+              package_size: { value: 1, unit: "u" },
+              unit_price: 1503.61,
+              discount: 0,
+              line_total: 1503.61,
+              tax_rate_percent: 21
+            },
+            {
+              product_key: "arroz-tio-carlos-azul-500g",
+              raw_name: "TIO CARLOS X 500G AZUL",
+              display_name: "Arroz Tío Carlos Azul 500g",
+              brand: "Tío Carlos",
+              category: "Almacén",
+              quantity: 1,
+              unit: "u",
+              package_size: { value: 500, unit: "g" },
+              unit_price: 1050.0,
+              discount: 0,
+              line_total: 1050.0,
+              tax_rate_percent: 21
+            },
+            {
+              product_key: "congelados-rina-pollo-kg",
+              raw_name: "CONGELADOS RINA POLLO X KG",
+              display_name: "Pollo Congelado Rina (por kg)",
+              brand: "Rina",
+              category: "Carnicería",
+              quantity: 0.605,
+              unit: "kg",
+              package_size: { value: 1, unit: "kg" },
+              unit_price: 12000.0,
+              discount: 0,
+              line_total: 7260.0,
+              tax_rate_percent: 21
+            },
+            {
+              product_key: "salchichas-la-blanca-6u",
+              raw_name: "LA BLANCA SALCHICAS X 6 UNI",
+              display_name: "Salchichas La Blanca x 6 u.",
+              brand: "La Blanca",
+              category: "Fiambrería",
+              quantity: 2,
+              unit: "u",
+              package_size: { value: 1, unit: "u" },
+              unit_price: 1400.0,
+              discount: 0,
+              line_total: 2800.0,
+              tax_rate_percent: 21
+            },
+            {
+              product_key: "jugo-baggio-manzana-1l",
+              raw_name: "BAGGIO MANZANA X 1 LITRO",
+              display_name: "Jugo Baggio Manzana 1L",
+              brand: "Baggio",
+              category: "Bebidas",
+              quantity: 1,
+              unit: "u",
+              package_size: { value: 1, unit: "l" },
+              unit_price: 2202.2,
+              discount: 0,
+              line_total: 2202.2,
+              tax_rate_percent: 21
+            }
+          ],
+          notes: "Factura B · Crazy Dreams S.A.S. · Pago con Tarjeta de Débito",
+          source: { extracted_by: "gemini", confidence: 0.99 }
+        }
+      ]
+    };
+
+    // Default map center: San Rafael, Mendoza, Argentina (verified coordinates)
+    const DEFAULT_MAP_CENTER = { lat: -34.6177, lng: -68.3301 };
+
+    const STORAGE_KEY = "ticket_radar_data_v3";
+    const THEME_KEY = "ticket_radar_theme_v1";
+
+    // =========================================================================
+    // 2. STATE & PERSISTENCE
+    // =========================================================================
+    const state = {
+      data: loadStoredData(),
+      activeView: "resumen",
+      period: "all",
+      filters: {
+        search: "",
+        storeId: "all",
+        category: "all",
+        sort: "delta_desc"
+      },
+      selectedAnalyticsProducts: [],
+      selectedStoreId: null,
+      theme: loadStoredTheme()
+    };
+
+    let mapInstance = null;
+    let mapMarkers = [];
+    const charts = {
+      priceTrend: null,
+      taxesBreakdown: null,
+      storeSpend: null,
+      productDrawer: null
+    };
+
+    function loadStoredData() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.stores) && Array.isArray(parsed.tickets)) {
+            return parsed;
+          }
+        }
+      } catch (e) {}
+      return structuredClone(INITIAL_DATA);
+    }
+
+    function saveStoredData() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
+      } catch (e) {}
+    }
+
+    function loadStoredTheme() {
+      try {
+        return localStorage.getItem(THEME_KEY) || "light";
+      } catch (e) {
+        return "light";
+      }
+    }
+
+    // =========================================================================
+    // 3. FORMATTERS, COLORS & NORMALIZATION UTILITIES
+    // =========================================================================
+    const fmtARS = new Intl.NumberFormat("es-AR", {
+      style: "currency",
+      currency: "ARS",
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2
+    });
+
+    function formatMoney(val) {
+      return fmtARS.format(Number(val || 0));
+    }
+
+    function formatDateShort(iso) {
+      const d = new Date(iso);
+      return d.toLocaleDateString("es-AR", { day: "2-digit", month: "short", year: "numeric" });
+    }
+
+    function formatMonthKey(iso) {
+      const d = new Date(iso);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      return `${y}-${m}`;
+    }
+
+    function formatMonthLabel(ym) {
+      const [y, m] = ym.split("-");
+      const d = new Date(Number(y), Number(m) - 1, 1);
+      return d.toLocaleDateString("es-AR", { month: "short", year: "numeric" });
+    }
+
+    function stripAccents(str) {
+      return String(str || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    }
+
+    function formatDelta(pct) {
+      if (pct === null || pct === undefined || Number.isNaN(pct)) return "Nuevo";
+      const sign = pct > 0 ? "+" : "";
+      return `${sign}${pct.toFixed(2).replace(".", ",")}%`;
+    }
+
+    function paymentLabel(method) {
+      const map = {
+        debit_card: "Débito",
+        credit_card: "Crédito",
+        qr: "QR / Billetera",
+        cash: "Efectivo",
+        transfer: "Transferencia"
+      };
+      return map[method] || method || "Otro";
+    }
+
+    function categoryStyle(cat) {
+      const key = stripAccents(cat);
+      const styles = [
+        { match: ["lacte", "leche", "queso"], bg: "rgba(14, 165, 233, 0.14)", color: "#0284C7" },
+        { match: ["almacen", "despensa", "cafe"], bg: "rgba(217, 119, 6, 0.14)", color: "#B45309" },
+        { match: ["panad", "pan"], bg: "rgba(234, 88, 12, 0.14)", color: "#C2410C" },
+        { match: ["verdul", "fruta", "fresco"], bg: "rgba(5, 150, 105, 0.14)", color: "#047857" },
+        { match: ["carnic", "carne", "pollo"], bg: "rgba(225, 29, 72, 0.14)", color: "#BE123C" },
+        { match: ["limpie", "hogar"], bg: "rgba(124, 58, 237, 0.14)", color: "#6D28D9" },
+        { match: ["bebid", "agua", "vino"], bg: "rgba(6, 182, 212, 0.14)", color: "#0E7490" },
+        { match: ["farma", "salud"], bg: "rgba(219, 39, 119, 0.14)", color: "#BE185D" }
+      ];
+      for (const s of styles) {
+        if (s.match.some(m => key.includes(m))) {
+          return `background-color: ${s.bg}; color: ${s.color};`;
+        }
+      }
+      return `background-color: var(--ledger-accent-bg); color: var(--ledger-accent);`;
+    }
+
+    function computeNormalizedPrice(effectiveUnitPrice, pkg) {
+      if (!pkg || !pkg.value || pkg.value <= 0) {
+        return { value: effectiveUnitPrice, label: `${formatMoney(effectiveUnitPrice)}/u` };
+      }
+      const u = String(pkg.unit || "u").toLowerCase();
+      if (u === "g") {
+        const perKg = (effectiveUnitPrice / pkg.value) * 1000;
+        return { value: perKg, label: `${formatMoney(perKg)}/kg` };
+      }
+      if (u === "ml" || u === "cc") {
+        const perL = (effectiveUnitPrice / pkg.value) * 1000;
+        return { value: perL, label: `${formatMoney(perL)}/L` };
+      }
+      if (u === "kg" || u === "l") {
+        const perBase = effectiveUnitPrice / pkg.value;
+        return { value: perBase, label: `${formatMoney(perBase)}/${u}` };
+      }
+      return { value: effectiveUnitPrice, label: `${formatMoney(effectiveUnitPrice)}/u` };
+    }
+
+    // =========================================================================
+    // 4. ANALYTICAL ENGINE (INFLATION, TAXES, STORES)
+    // =========================================================================
+    function getSortedTickets(periodFilter = state.period) {
+      const sorted = [...state.data.tickets].sort((a, b) => new Date(a.date) - new Date(b.date));
+      if (periodFilter === "all") return sorted;
+      return sorted.filter(t => formatMonthKey(t.date) === periodFilter);
+    }
+
+    function getStoreMap() {
+      const map = new Map();
+      state.data.stores.forEach(s => map.set(s.id, s));
+      return map;
+    }
+
+    function buildProductCatalog() {
+      const allSorted = [...state.data.tickets].sort((a, b) => new Date(a.date) - new Date(b.date));
+      const storeMap = getStoreMap();
+      const catalog = new Map();
+
+      allSorted.forEach(ticket => {
+        const store = storeMap.get(ticket.store_id);
+        ticket.items.forEach(item => {
+          const qty = item.quantity > 0 ? item.quantity : 1;
+          const effectiveUnit = item.line_total / qty;
+          const norm = computeNormalizedPrice(effectiveUnit, item.package_size);
+
+          if (!catalog.has(item.product_key)) {
+            catalog.set(item.product_key, {
+              product_key: item.product_key,
+              display_name: item.display_name,
+              brand: item.brand || "",
+              category: item.category || "Otros",
+              package_size: item.package_size,
+              entries: []
+            });
+          }
+
+          const prod = catalog.get(item.product_key);
+          const prevEntry = prod.entries.length > 0 ? prod.entries[prod.entries.length - 1] : null;
+          const firstEntry = prod.entries.length > 0 ? prod.entries[0] : null;
+
+          const prevDeltaPct = prevEntry && prevEntry.effective_unit_price > 0
+            ? ((effectiveUnit - prevEntry.effective_unit_price) / prevEntry.effective_unit_price) * 100
+            : null;
+          const cumDeltaPct = firstEntry && firstEntry.effective_unit_price > 0 && prod.entries.length > 0
+            ? ((effectiveUnit - firstEntry.effective_unit_price) / firstEntry.effective_unit_price) * 100
+            : null;
+
+          prod.entries.push({
+            ticket_id: ticket.id,
+            date: ticket.date,
+            store_id: ticket.store_id,
+            store_name: store ? store.name : ticket.store_id,
+            raw_name: item.raw_name,
+            quantity: qty,
+            unit_price: item.unit_price,
+            discount: item.discount || 0,
+            line_total: item.line_total,
+            effective_unit_price: effectiveUnit,
+            normalized: norm,
+            prev_delta_pct: prevDeltaPct,
+            cum_delta_pct: cumDeltaPct
+          });
+        });
+      });
+
+      return catalog;
+    }
+
+    function computePeriodMetrics() {
+      const tickets = getSortedTickets();
+      const catalog = buildProductCatalog();
+
+      const totalSpend = tickets.reduce((acc, t) => acc + (t.totals?.grand_total || 0), 0);
+      const totalTaxes = tickets.reduce((acc, t) => acc + (t.totals?.taxes_total || 0), 0);
+      const taxRatio = totalSpend > 0 ? (totalTaxes / totalSpend) * 100 : 0;
+      const activeStores = new Set(tickets.map(t => t.store_id)).size;
+
+      let weightedSum = 0;
+      let weightTotal = 0;
+      catalog.forEach(prod => {
+        if (prod.entries.length >= 2) {
+          const last = prod.entries[prod.entries.length - 1];
+          if (last.prev_delta_pct !== null) {
+            weightedSum += last.prev_delta_pct * last.line_total;
+            weightTotal += last.line_total;
+          }
+        }
+      });
+      const personalIPC = weightTotal > 0 ? weightedSum / weightTotal : null;
+
+      return {
+        ticketCount: tickets.length,
+        totalSpend,
+        totalTaxes,
+        taxRatio,
+        activeStores,
+        personalIPC
+      };
+    }
+
+    // =========================================================================
+    // 5. RENDERERS
+    // =========================================================================
+    function renderPeriodOptions() {
+      const sel = document.getElementById("period-select");
+      const current = state.period;
+      const months = Array.from(new Set(state.data.tickets.map(t => formatMonthKey(t.date)))).sort();
+      sel.innerHTML = `<option value="all">Todo el historial</option>` +
+        months.map(m => `<option value="${m}">${formatMonthLabel(m)}</option>`).join("");
+      sel.value = months.includes(current) || current === "all" ? current : "all";
+      state.period = sel.value;
+    }
+
+    function deltaBadgeHTML(pct) {
+      if (pct === null || pct === undefined) {
+        return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold surface-elevated" style="color: var(--text-secondary);">Nuevo</span>`;
+      }
+      if (pct > 0.01) {
+        return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums" style="background-color: var(--inflation-up-bg); color: var(--inflation-up);">▲ ${formatDelta(pct)}</span>`;
+      }
+      if (pct < -0.01) {
+        return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums" style="background-color: var(--saving-down-bg); color: var(--saving-down);">▼ ${formatDelta(pct)}</span>`;
+      }
+      return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold surface-elevated tabular-nums" style="color: var(--text-secondary);">0,00%</span>`;
+    }
+
+    function renderResumen() {
+      const metrics = computePeriodMetrics();
+      const isEmpty = state.data.tickets.length === 0;
+      document.getElementById("empty-hero-banner").classList.toggle("hidden", !isEmpty);
+
+      const ipcColor = metrics.personalIPC === null
+        ? "var(--text-muted)"
+        : (metrics.personalIPC > 0 ? "var(--inflation-up)" : (metrics.personalIPC < 0 ? "var(--saving-down)" : "var(--text-primary)"));
+      const ipcText = metrics.personalIPC === null ? "—" : formatDelta(metrics.personalIPC);
+
+      document.getElementById("ledger-summary-strip").innerHTML = `
+        <div class="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x" style="border-color: var(--border-subtle);">
+          <div class="p-4 sm:p-5 relative overflow-hidden">
+            <div class="absolute top-0 inset-x-0 h-1" style="background-color: var(--ledger-accent);"></div>
+            <div class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--ledger-accent);">Gasto del período</div>
+            <div class="text-xl sm:text-2xl font-extrabold mt-1.5 tabular-nums">${formatMoney(metrics.totalSpend)}</div>
+            <div class="text-xs mt-1 tabular-nums" style="color: var(--text-secondary);">${metrics.ticketCount} ticket${metrics.ticketCount === 1 ? "" : "s"} registrado${metrics.ticketCount === 1 ? "" : "s"}</div>
+          </div>
+          <div class="p-4 sm:p-5 relative overflow-hidden">
+            <div class="absolute top-0 inset-x-0 h-1" style="background-color: ${metrics.personalIPC !== null && metrics.personalIPC < 0 ? "var(--saving-down)" : "var(--inflation-up)"};"></div>
+            <div class="text-[11px] font-bold uppercase tracking-wider" style="color: ${metrics.personalIPC !== null && metrics.personalIPC < 0 ? "var(--saving-down)" : "var(--inflation-up)"};">IPC personal ponderado</div>
+            <div class="text-xl sm:text-2xl font-extrabold mt-1.5 tabular-nums" style="color: ${ipcColor};">${ipcText}</div>
+            <div class="text-xs mt-1" style="color: var(--text-secondary);">${metrics.personalIPC === null ? "Requiere 2+ compras iguales" : "Última compra vs. previa"}</div>
+          </div>
+          <div class="p-4 sm:p-5 relative overflow-hidden">
+            <div class="absolute top-0 inset-x-0 h-1" style="background-color: var(--tax-amber);"></div>
+            <div class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--tax-amber);">Carga impositiva</div>
+            <div class="text-xl sm:text-2xl font-extrabold mt-1.5 tabular-nums" style="color: var(--tax-amber);">${metrics.taxRatio.toFixed(1).replace(".", ",")}%</div>
+            <div class="text-xs mt-1 tabular-nums" style="color: var(--text-secondary);">${formatMoney(metrics.totalTaxes)} en impuestos</div>
+          </div>
+          <div class="p-4 sm:p-5 relative overflow-hidden">
+            <div class="absolute top-0 inset-x-0 h-1" style="background-color: var(--store-violet);"></div>
+            <div class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--store-violet);">Comercios activos</div>
+            <div class="text-xl sm:text-2xl font-extrabold mt-1.5 tabular-nums">${metrics.activeStores}</div>
+            <div class="text-xs mt-1" style="color: var(--text-secondary);">Sucursales geolocalizadas</div>
+          </div>
+        </div>
+      `;
+
+      // Movers
+      const catalog = buildProductCatalog();
+      const movers = [];
+      catalog.forEach(prod => {
+        const last = prod.entries[prod.entries.length - 1];
+        if (last.prev_delta_pct !== null) {
+          movers.push({ prod, last });
+        }
+      });
+      movers.sort((a, b) => Math.abs(b.last.prev_delta_pct) - Math.abs(a.last.prev_delta_pct));
+
+      document.getElementById("movers-count-badge").textContent = `${movers.length} comparables`;
+      const moversEl = document.getElementById("inflation-movers-list");
+      if (movers.length === 0) {
+        moversEl.innerHTML = `
+          <div class="py-8 text-center space-y-1.5">
+            <div class="text-xs font-bold">Sin variaciones todavía</div>
+            <div class="text-xs" style="color: var(--text-secondary);">Cuando compres el mismo producto en dos fechas distintas, aquí aparecerán las mayores subas y bajas.</div>
+          </div>`;
+      } else {
+        moversEl.innerHTML = movers.map(({ prod, last }) => `
+          <button data-open-product="${prod.product_key}" class="w-full py-3 flex items-center justify-between gap-3 text-left hover:opacity-80 gpu-transition">
+            <div class="min-w-0">
+              <div class="text-sm font-bold truncate">${prod.display_name}</div>
+              <div class="text-xs tabular-nums" style="color: var(--text-secondary);">
+                ${formatMoney(last.effective_unit_price)} · ${last.normalized.label}
+              </div>
+            </div>
+            <div class="shrink-0 text-right">
+              ${deltaBadgeHTML(last.prev_delta_pct)}
+              <div class="text-[11px] mt-1 tabular-nums" style="color: var(--text-muted);">Acum: ${formatDelta(last.cum_delta_pct)}</div>
+            </div>
+          </button>
+        `).join("");
+      }
+
+      // Recent tickets
+      const tickets = getSortedTickets().slice().reverse();
+      const storeMap = getStoreMap();
+      const listEl = document.getElementById("recent-tickets-list");
+      if (tickets.length === 0) {
+        listEl.innerHTML = `
+          <div class="py-8 px-4 rounded-xl surface-elevated text-center space-y-2">
+            <div class="text-xs font-bold">No hay tickets cargados en este período</div>
+            <div class="text-xs" style="color: var(--text-secondary);">Mandame la foto de tu próximo ticket o pegá el JSON para estrenar tu historial real.</div>
+          </div>`;
+      } else {
+        listEl.innerHTML = tickets.map(t => {
+          const store = storeMap.get(t.store_id);
+          const taxPct = t.totals.grand_total > 0 ? (t.totals.taxes_total / t.totals.grand_total) * 100 : 0;
+          return `
+            <button data-open-ticket="${t.id}" class="w-full p-3.5 rounded-xl surface-elevated flex items-center justify-between gap-3 text-left hover:opacity-90 gpu-transition">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-bold truncate">${store ? store.name : t.store_id}</span>
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md surface-card tabular-nums" style="color: var(--ledger-accent);">${t.items.length} ítems</span>
+                </div>
+                <div class="text-xs mt-1 tabular-nums" style="color: var(--text-secondary);">
+                  ${formatDateShort(t.date)} · ${paymentLabel(t.payment_method)} · Impuestos ${taxPct.toFixed(1).replace(".", ",")}%
+                </div>
+              </div>
+              <div class="shrink-0 text-right">
+                <div class="text-sm sm:text-base font-extrabold tabular-nums">${formatMoney(t.totals.grand_total)}</div>
+                <div class="text-[11px] font-bold" style="color: var(--ledger-accent);">Abrir tira →</div>
+              </div>
+            </button>
+          `;
+        }).join("");
+      }
+    }
+
+    function renderProductos() {
+      const catalog = buildProductCatalog();
+      const storeMap = getStoreMap();
+
+      const storeSelect = document.getElementById("filter-store");
+      const prevStore = state.filters.storeId;
+      storeSelect.innerHTML = `<option value="all">Todos los comercios</option>` +
+        Array.from(storeMap.values()).map(s => `<option value="${s.id}">${s.name}</option>`).join("");
+      storeSelect.value = prevStore;
+
+      const catSelect = document.getElementById("filter-category");
+      const prevCat = state.filters.category;
+      const cats = Array.from(new Set(Array.from(catalog.values()).map(p => p.category))).sort();
+      catSelect.innerHTML = `<option value="all">Categorías</option>` +
+        cats.map(c => `<option value="${c}">${c}</option>`).join("");
+      catSelect.value = prevCat;
+
+      const q = stripAccents(state.filters.search);
+      let rows = Array.from(catalog.values()).map(prod => {
+        const filteredEntries = state.period === "all"
+          ? prod.entries
+          : prod.entries.filter(e => formatMonthKey(e.date) === state.period);
+        if (filteredEntries.length === 0) return null;
+        const last = filteredEntries[filteredEntries.length - 1];
+        return { prod, last, count: prod.entries.length };
+      }).filter(Boolean);
+
+      if (q) {
+        rows = rows.filter(r =>
+          stripAccents(r.prod.display_name).includes(q) ||
+          stripAccents(r.prod.brand).includes(q) ||
+          stripAccents(r.prod.category).includes(q)
+        );
+      }
+      if (state.filters.storeId !== "all") {
+        rows = rows.filter(r => r.prod.entries.some(e => e.store_id === state.filters.storeId));
+      }
+      if (state.filters.category !== "all") {
+        rows = rows.filter(r => r.prod.category === state.filters.category);
+      }
+
+      const sortBy = state.filters.sort;
+      rows.sort((a, b) => {
+        if (sortBy === "delta_desc") return (b.last.prev_delta_pct ?? -9999) - (a.last.prev_delta_pct ?? -9999);
+        if (sortBy === "delta_asc") return (a.last.prev_delta_pct ?? 9999) - (b.last.prev_delta_pct ?? 9999);
+        if (sortBy === "price_desc") return b.last.effective_unit_price - a.last.effective_unit_price;
+        return new Date(b.last.date) - new Date(a.last.date);
+      });
+
+      const tbody = document.getElementById("products-table-body");
+      const tableWrap = document.getElementById("products-table-wrap");
+      const mobileCards = document.getElementById("products-mobile-cards");
+      const emptyEl = document.getElementById("products-empty");
+
+      if (rows.length === 0) {
+        tbody.innerHTML = "";
+        mobileCards.innerHTML = "";
+        tableWrap.classList.add("md:hidden");
+        emptyEl.classList.remove("hidden");
+        return;
+      }
+      tableWrap.classList.remove("md:hidden");
+      emptyEl.classList.add("hidden");
+
+      tbody.innerHTML = rows.map(({ prod, last, count }) => `
+        <tr data-open-product="${prod.product_key}" class="cursor-pointer hover:opacity-80 gpu-transition">
+          <td class="py-3.5 px-4">
+            <div class="font-bold">${prod.display_name}</div>
+            <div class="text-xs" style="color: var(--text-muted);">${last.store_name} · ${formatDateShort(last.date)}</div>
+          </td>
+          <td class="py-3.5 px-4">
+            <span class="text-xs font-bold px-2.5 py-0.5 rounded-full" style="${categoryStyle(prod.category)}">${prod.category}</span>
+          </td>
+          <td class="py-3.5 px-4 text-right font-extrabold tabular-nums">${formatMoney(last.effective_unit_price)}</td>
+          <td class="py-3.5 px-4 text-right text-xs font-medium tabular-nums" style="color: var(--text-secondary);">${last.normalized.label}</td>
+          <td class="py-3.5 px-4 text-right">${deltaBadgeHTML(last.prev_delta_pct)}</td>
+          <td class="py-3.5 px-4 text-right text-xs font-bold tabular-nums" style="color: var(--text-secondary);">${formatDelta(last.cum_delta_pct)}</td>
+          <td class="py-3.5 px-4 text-right text-xs font-semibold tabular-nums" style="color: var(--text-muted);">${count}</td>
+        </tr>
+      `).join("");
+
+      mobileCards.innerHTML = rows.map(({ prod, last, count }) => `
+        <button data-open-product="${prod.product_key}" class="w-full p-3.5 rounded-2xl surface-card text-left flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="text-sm font-bold truncate">${prod.display_name}</div>
+            <div class="flex items-center gap-1.5 mt-1">
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full" style="${categoryStyle(prod.category)}">${prod.category}</span>
+              <span class="text-xs tabular-nums" style="color: var(--text-secondary);">${count} compras · ${last.normalized.label}</span>
+            </div>
+          </div>
+          <div class="shrink-0 text-right">
+            <div class="text-sm font-extrabold tabular-nums">${formatMoney(last.effective_unit_price)}</div>
+            <div class="mt-1">${deltaBadgeHTML(last.prev_delta_pct)}</div>
+          </div>
+        </button>
+      `).join("");
+    }
+
+    function renderMapa() {
+      const tickets = getSortedTickets();
+      const storeTotals = new Map();
+      state.data.stores.forEach(s => {
+        storeTotals.set(s.id, { store: s, spend: 0, count: 0, lastDate: null });
+      });
+      tickets.forEach(t => {
+        const entry = storeTotals.get(t.store_id);
+        if (entry) {
+          entry.spend += t.totals.grand_total;
+          entry.count += 1;
+          if (!entry.lastDate || new Date(t.date) > new Date(entry.lastDate)) {
+            entry.lastDate = t.date;
+          }
+        }
+      });
+
+      const storeEntries = Array.from(storeTotals.values());
+      document.getElementById("map-stores-count").textContent = `${storeEntries.length} comercios`;
+
+      const listEl = document.getElementById("map-stores-list");
+      if (storeEntries.length === 0) {
+        listEl.innerHTML = `
+          <div class="py-10 px-4 text-center rounded-xl surface-elevated space-y-1.5">
+            <div class="text-xs font-bold">Sin comercios geolocalizados aún</div>
+            <div class="text-xs" style="color: var(--text-secondary);">Al analizar tu primer ticket, el establecimiento aparecerá automáticamente marcado en el mapa.</div>
+          </div>`;
+      } else {
+        listEl.innerHTML = storeEntries.map(({ store, spend, count, lastDate }) => {
+          const isActive = state.selectedStoreId === store.id;
+          return `
+            <button data-open-store="${store.id}" class="w-full p-3 rounded-xl text-left gpu-transition ${isActive ? 'ring-2' : 'surface-elevated'}" style="${isActive ? 'background-color: var(--store-violet-bg); --tw-ring-color: var(--store-violet);' : ''}">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-sm font-bold truncate">${store.name}</span>
+                <span class="text-xs font-extrabold tabular-nums" style="color: var(--store-violet);">${formatMoney(spend)}</span>
+              </div>
+              <div class="text-xs mt-1 truncate" style="color: var(--text-secondary);">${store.address}, ${store.city}</div>
+              <div class="text-[11px] mt-1 tabular-nums" style="color: var(--text-muted);">${count} ticket${count === 1 ? "" : "s"}${lastDate ? ` · Última: ${formatDateShort(lastDate)}` : ""}</div>
+            </button>
+          `;
+        }).join("");
+      }
+
+      if (!mapInstance) {
+        const first = storeEntries[0]?.store.coordinates || DEFAULT_MAP_CENTER;
+        mapInstance = L.map("leaflet-map", { zoomControl: true }).setView([first.lat, first.lng], 13);
+        L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+          attribution: "Tiles &copy; Esri"
+        }).addTo(mapInstance);
+      }
+
+      mapMarkers.forEach(m => mapInstance.removeLayer(m));
+      mapMarkers = [];
+      const bounds = [];
+
+      storeEntries.forEach(({ store, spend }) => {
+        if (!store.coordinates) return;
+        const { lat, lng } = store.coordinates;
+        bounds.push([lat, lng]);
+        const isActive = state.selectedStoreId === store.id;
+        const icon = L.divIcon({
+          className: "",
+          html: `<div class="store-pin ${isActive ? "active" : ""}">${store.chain || store.name}: ${formatMoney(spend)}</div>`,
+          iconSize: [0, 0]
+        });
+        const marker = L.marker([lat, lng], { icon }).addTo(mapInstance);
+        marker.on("click", () => openStoreDrawer(store.id));
+        mapMarkers.push(marker);
+      });
+
+      if (bounds.length > 0) {
+        mapInstance.fitBounds(bounds, { padding: [44, 44], maxZoom: 14 });
+      } else {
+        mapInstance.setView([DEFAULT_MAP_CENTER.lat, DEFAULT_MAP_CENTER.lng], 13);
+      }
+      setTimeout(() => {
+        if (mapInstance) mapInstance.invalidateSize();
+      }, 120);
+    }
+
+    function getChartColors() {
+      const dark = state.theme === "dark";
+      return {
+        text: dark ? "#94A3B8" : "#475569",
+        grid: dark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.07)",
+        accent: dark ? "#60A5FA" : "#2563EB",
+        up: dark ? "#FB7185" : "#DC2626",
+        down: dark ? "#34D399" : "#059669",
+        amber: dark ? "#FBBF24" : "#D97706",
+        violet: dark ? "#A78BFA" : "#7C3AED",
+        cyan: dark ? "#22D3EE" : "#0891B2"
+      };
+    }
+
+    function renderAnalitica() {
+      const catalog = buildProductCatalog();
+      const colors = getChartColors();
+      const tickets = getSortedTickets();
+      const hasData = tickets.length > 0;
+
+      document.getElementById("empty-chart-trend").classList.toggle("hidden", hasData);
+      document.getElementById("empty-chart-taxes").classList.toggle("hidden", hasData);
+      document.getElementById("empty-chart-stores").classList.toggle("hidden", hasData);
+
+      const metrics = computePeriodMetrics();
+      document.getElementById("analytics-tax-ratio").textContent = hasData
+        ? `Carga efectiva: ${metrics.taxRatio.toFixed(1).replace(".", ",")}%`
+        : "Sin datos";
+
+      if (!hasData) {
+        document.getElementById("analytics-product-chips").innerHTML = "";
+        if (charts.priceTrend) { charts.priceTrend.destroy(); charts.priceTrend = null; }
+        if (charts.taxesBreakdown) { charts.taxesBreakdown.destroy(); charts.taxesBreakdown = null; }
+        if (charts.storeSpend) { charts.storeSpend.destroy(); charts.storeSpend = null; }
+        return;
+      }
+
+      const allProds = Array.from(catalog.values());
+      if (state.selectedAnalyticsProducts.length === 0) {
+        const multi = allProds.filter(p => p.entries.length >= 2).map(p => p.product_key);
+        state.selectedAnalyticsProducts = multi.length > 0 ? multi : allProds.slice(0, 3).map(p => p.product_key);
+      }
+
+      const chipsEl = document.getElementById("analytics-product-chips");
+      chipsEl.innerHTML = allProds.map(p => {
+        const active = state.selectedAnalyticsProducts.includes(p.product_key);
+        return `
+          <button data-toggle-chart-prod="${p.product_key}" class="px-2.5 py-1 rounded-full text-xs font-semibold gpu-transition ${active ? 'text-white brand-gradient shadow-xs' : 'surface-elevated'}" style="${active ? '' : 'color: var(--text-secondary);'}">
+            ${p.display_name.split(" ").slice(0, 3).join(" ")}
+          </button>
+        `;
+      }).join("");
+
+      // 1. Price Trend Chart
+      const allDates = Array.from(new Set(tickets.map(t => t.date))).sort((a, b) => new Date(a) - new Date(b));
+      const labels1 = allDates.map(d => formatDateShort(d));
+      const palette = [colors.accent, colors.up, colors.down, colors.amber, colors.violet, colors.cyan];
+
+      const datasets1 = state.selectedAnalyticsProducts.map((key, idx) => {
+        const prod = catalog.get(key);
+        if (!prod) return null;
+        const dataPoints = allDates.map(d => {
+          const match = prod.entries.find(e => e.date === d);
+          return match ? match.effective_unit_price : null;
+        });
+        const c = palette[idx % palette.length];
+        return {
+          label: prod.display_name,
+          data: dataPoints,
+          borderColor: c,
+          backgroundColor: c,
+          spanGaps: true,
+          tension: 0.25,
+          pointRadius: 5,
+          pointHoverRadius: 7
+        };
+      }).filter(Boolean);
+
+      if (charts.priceTrend) charts.priceTrend.destroy();
+      charts.priceTrend = new Chart(document.getElementById("chart-price-trend"), {
+        type: "line",
+        data: { labels: labels1, datasets: datasets1 },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: colors.text, boxWidth: 12, font: { family: "Plus Jakarta Sans" } } } },
+          scales: {
+            x: { ticks: { color: colors.text }, grid: { color: colors.grid } },
+            y: { ticks: { color: colors.text, callback: v => "$" + Number(v).toLocaleString("es-AR") }, grid: { color: colors.grid } }
+          }
+        }
+      });
+
+      // 2. Taxes Breakdown Chart
+      const taxLabels = tickets.map(t => formatDateShort(t.date));
+      const taxTypes = [
+        { key: "IVA 21%", color: colors.amber, match: tx => tx.type === "IVA" && tx.rate_percent === 21 },
+        { key: "IVA 10.5%", color: colors.accent, match: tx => tx.type === "IVA" && tx.rate_percent === 10.5 },
+        { key: "Percepciones IIBB", color: colors.up, match: tx => tx.type.includes("PERCEPCION") },
+        { key: "Tasas / Otros", color: colors.violet, match: tx => !tx.type.includes("IVA") && !tx.type.includes("PERCEPCION") }
+      ];
+      const taxDatasets = taxTypes.map(tt => ({
+        label: tt.key,
+        data: tickets.map(t => (t.taxes || []).filter(tt.match).reduce((s, x) => s + x.amount, 0)),
+        backgroundColor: tt.color,
+        borderRadius: 5
+      }));
+
+      if (charts.taxesBreakdown) charts.taxesBreakdown.destroy();
+      charts.taxesBreakdown = new Chart(document.getElementById("chart-taxes-breakdown"), {
+        type: "bar",
+        data: { labels: taxLabels, datasets: taxDatasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: colors.text, boxWidth: 12 } } },
+          scales: {
+            x: { stacked: true, ticks: { color: colors.text }, grid: { display: false } },
+            y: { stacked: true, ticks: { color: colors.text, callback: v => "$" + Number(v).toLocaleString("es-AR") }, grid: { color: colors.grid } }
+          }
+        }
+      });
+
+      // 3. Store Spend Chart
+      const storeMap = getStoreMap();
+      const spendByStore = new Map();
+      tickets.forEach(t => {
+        const name = storeMap.get(t.store_id)?.name || t.store_id;
+        spendByStore.set(name, (spendByStore.get(name) || 0) + t.totals.grand_total);
+      });
+
+      if (charts.storeSpend) charts.storeSpend.destroy();
+      charts.storeSpend = new Chart(document.getElementById("chart-store-spend"), {
+        type: "doughnut",
+        data: {
+          labels: Array.from(spendByStore.keys()),
+          datasets: [{
+            data: Array.from(spendByStore.values()),
+            backgroundColor: [colors.accent, colors.down, colors.amber, colors.violet, colors.up, colors.cyan],
+            borderWidth: 0
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: "64%",
+          plugins: { legend: { position: "bottom", labels: { color: colors.text, padding: 14, boxWidth: 12 } } }
+        }
+      });
+    }
+
+    // =========================================================================
+    // 6. DRAWERS (SIGNATURE RECEIPT SHEET, PRODUCT HISTORY, STORE DETAIL)
+    // =========================================================================
+    function showDrawer(drawerId) {
+      const backdrop = document.getElementById("drawer-backdrop");
+      const drawer = document.getElementById(drawerId);
+      ["receipt-drawer", "product-drawer", "store-drawer"].forEach(id => {
+        if (id !== drawerId) document.getElementById(id).classList.add("hidden");
+      });
+      backdrop.classList.remove("hidden");
+      drawer.classList.remove("hidden");
+      requestAnimationFrame(() => {
+        backdrop.classList.remove("opacity-0");
+        drawer.classList.remove("translate-y-full", "md:translate-x-full");
+      });
+    }
+
+    function closeAllDrawers() {
+      const backdrop = document.getElementById("drawer-backdrop");
+      backdrop.classList.add("opacity-0");
+      ["receipt-drawer", "product-drawer", "store-drawer"].forEach(id => {
+        const el = document.getElementById(id);
+        el.classList.add("translate-y-full", "md:translate-x-full");
+      });
+      setTimeout(() => {
+        backdrop.classList.add("hidden");
+        ["receipt-drawer", "product-drawer", "store-drawer"].forEach(id => {
+          document.getElementById(id).classList.add("hidden");
+        });
+      }, 200);
+    }
+
+    function openReceiptDrawer(ticketId) {
+      const ticket = state.data.tickets.find(t => t.id === ticketId);
+      if (!ticket) return;
+      const store = getStoreMap().get(ticket.store_id);
+      const catalog = buildProductCatalog();
+
+      document.getElementById("rd-store-name").textContent = store ? store.name : ticket.store_id;
+      document.getElementById("rd-meta").textContent =
+        `${formatDateShort(ticket.date)} · Ticket ${ticket.receipt_number || ticket.id} · ${paymentLabel(ticket.payment_method)}`;
+
+      const itemsHTML = ticket.items.map(item => {
+        const prod = catalog.get(item.product_key);
+        const entry = prod?.entries.find(e => e.ticket_id === ticket.id);
+        const delta = entry ? entry.prev_delta_pct : null;
+        const normLabel = entry ? entry.normalized.label : "";
+
+        return `
+          <div class="py-3 border-b border-dashed flex items-start justify-between gap-3" style="border-color: var(--border-strong);">
+            <div class="min-w-0">
+              <button data-open-product="${item.product_key}" class="text-sm font-bold text-left hover:underline">${item.display_name}</button>
+              <div class="text-[11px] font-mono uppercase mt-0.5 truncate" style="color: var(--text-muted);">${item.raw_name}</div>
+              <div class="text-xs mt-1 tabular-nums" style="color: var(--text-secondary);">
+                ${item.quantity} × ${formatMoney(item.unit_price)}${item.discount ? ` (-${formatMoney(item.discount)} desc.)` : ""} · <span class="font-semibold">${normLabel}</span>
+              </div>
+            </div>
+            <div class="shrink-0 text-right">
+              <div class="text-sm font-extrabold tabular-nums">${formatMoney(item.line_total)}</div>
+              <div class="mt-1">${deltaBadgeHTML(delta)}</div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      const taxesHTML = (ticket.taxes || []).map(tx => `
+        <div class="flex items-center justify-between text-xs py-1 tabular-nums">
+          <span style="color: var(--text-secondary);">${tx.label} (${tx.rate_percent}%)</span>
+          <span class="font-semibold">${formatMoney(tx.amount)}</span>
+        </div>
+      `).join("");
+
+      const taxPct = ticket.totals.grand_total > 0 ? (ticket.totals.taxes_total / ticket.totals.grand_total) * 100 : 0;
+
+      document.getElementById("rd-body").innerHTML = `
+        <div class="rounded-2xl overflow-hidden surface-elevated">
+          <div class="h-2.5 receipt-serrated-top"></div>
+          <div class="p-4 pt-2 space-y-1">
+            <div class="text-[11px] font-bold uppercase tracking-wider mb-2" style="color: var(--text-muted);">Detalle de ítems</div>
+            ${itemsHTML}
+          </div>
+        </div>
+
+        <div class="rounded-2xl p-4 surface-elevated space-y-1.5">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--text-muted);">Desglose fiscal</span>
+            <span class="text-xs font-bold tabular-nums" style="color: var(--tax-amber);">${taxPct.toFixed(1).replace(".", ",")}% del total</span>
+          </div>
+          ${taxesHTML}
+          <div class="pt-2 mt-2 border-t flex items-center justify-between text-xs font-semibold tabular-nums" style="border-color: var(--border-subtle);">
+            <span>Subtotal neto</span>
+            <span>${formatMoney(ticket.totals.subtotal_net)}</span>
+          </div>
+          <div class="flex items-center justify-between text-xs font-bold tabular-nums" style="color: var(--tax-amber);">
+            <span>Total impuestos</span>
+            <span>${formatMoney(ticket.totals.taxes_total)}</span>
+          </div>
+          <div class="pt-2 mt-1 border-t flex items-center justify-between text-base font-extrabold tabular-nums" style="border-color: var(--border-strong);">
+            <span>Total ticket</span>
+            <span>${formatMoney(ticket.totals.grand_total)}</span>
+          </div>
+        </div>
+        ${ticket.notes ? `<div class="text-xs px-1" style="color: var(--text-secondary);">Nota: ${ticket.notes}</div>` : ""}
+      `;
+
+      showDrawer("receipt-drawer");
+      lucide.createIcons();
+    }
+
+    function openProductDrawer(productKey) {
+      const prod = buildProductCatalog().get(productKey);
+      if (!prod) return;
+      const last = prod.entries[prod.entries.length - 1];
+
+      document.getElementById("pd-category").textContent = prod.category;
+      document.getElementById("pd-name").textContent = prod.display_name;
+      document.getElementById("pd-sub").textContent =
+        `${prod.entries.length} compra${prod.entries.length === 1 ? "" : "s"} · Último: ${formatMoney(last.effective_unit_price)} (${last.normalized.label})`;
+
+      const historyHTML = prod.entries.slice().reverse().map(e => `
+        <div class="p-3 rounded-xl surface-elevated flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="text-xs font-bold">${e.store_name}</div>
+            <div class="text-[11px] mt-0.5 tabular-nums" style="color: var(--text-secondary);">${formatDateShort(e.date)} · ${e.normalized.label}</div>
+          </div>
+          <div class="shrink-0 text-right">
+            <div class="text-sm font-extrabold tabular-nums">${formatMoney(e.effective_unit_price)}</div>
+            <div class="mt-0.5">${deltaBadgeHTML(e.prev_delta_pct)}</div>
+          </div>
+        </div>
+      `).join("");
+
+      document.getElementById("pd-body").innerHTML = `
+        <div class="rounded-2xl p-4 surface-elevated">
+          <div class="text-xs font-bold mb-2">Curva histórica de precio unitario</div>
+          <div class="relative h-48">
+            <canvas id="chart-product-drawer"></canvas>
+          </div>
+        </div>
+        <div class="space-y-2">
+          <div class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--text-muted);">Historial de compras</div>
+          ${historyHTML}
+        </div>
+      `;
+
+      showDrawer("product-drawer");
+
+      const colors = getChartColors();
+      if (charts.productDrawer) charts.productDrawer.destroy();
+      charts.productDrawer = new Chart(document.getElementById("chart-product-drawer"), {
+        type: "line",
+        data: {
+          labels: prod.entries.map(e => formatDateShort(e.date)),
+          datasets: [{
+            label: "Precio efectivo",
+            data: prod.entries.map(e => e.effective_unit_price),
+            borderColor: colors.accent,
+            backgroundColor: colors.accent,
+            tension: 0.25,
+            pointRadius: 5
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: colors.text }, grid: { display: false } },
+            y: { ticks: { color: colors.text, callback: v => "$" + Number(v).toLocaleString("es-AR") }, grid: { color: colors.grid } }
+          }
+        }
+      });
+    }
+
+    function openStoreDrawer(storeId) {
+      state.selectedStoreId = storeId;
+      const store = getStoreMap().get(storeId);
+      if (!store) return;
+      const tickets = getSortedTickets().filter(t => t.store_id === storeId).slice().reverse();
+      const total = tickets.reduce((s, t) => s + t.totals.grand_total, 0);
+
+      document.getElementById("sd-category").textContent = store.category || "Comercio";
+      document.getElementById("sd-name").textContent = store.name;
+      document.getElementById("sd-address").textContent = `${store.address}, ${store.city}`;
+
+      document.getElementById("sd-body").innerHTML = `
+        <div class="grid grid-cols-2 gap-3">
+          <div class="p-3.5 rounded-xl surface-elevated">
+            <div class="text-[11px] uppercase font-bold" style="color: var(--text-muted);">Total gastado</div>
+            <div class="text-lg font-extrabold mt-1 tabular-nums" style="color: var(--store-violet);">${formatMoney(total)}</div>
+          </div>
+          <div class="p-3.5 rounded-xl surface-elevated">
+            <div class="text-[11px] uppercase font-bold" style="color: var(--text-muted);">Tickets</div>
+            <div class="text-lg font-extrabold mt-1 tabular-nums">${tickets.length}</div>
+          </div>
+        </div>
+        <div class="space-y-2">
+          <div class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--text-muted);">Compras en este local</div>
+          ${tickets.length === 0 ? `<div class="text-xs py-4" style="color: var(--text-muted);">Sin tickets en este período.</div>` : tickets.map(t => `
+            <button data-open-ticket="${t.id}" class="w-full p-3 rounded-xl surface-elevated flex items-center justify-between text-left hover:opacity-85">
+              <div>
+                <div class="text-xs font-bold tabular-nums">${formatDateShort(t.date)}</div>
+                <div class="text-[11px] mt-0.5" style="color: var(--text-secondary);">${t.items.length} ítems · ${paymentLabel(t.payment_method)}</div>
+              </div>
+              <div class="text-sm font-extrabold tabular-nums" style="color: var(--ledger-accent);">${formatMoney(t.totals.grand_total)}</div>
+            </button>
+          `).join("")}
+        </div>
+      `;
+
+      if (state.activeView === "mapa") renderMapa();
+      showDrawer("store-drawer");
+    }
+
+    // =========================================================================
+    // 7. IMPORT / EXPORT JSON & GEMINI PROMPT
+    // =========================================================================
+    const GEMINI_PROMPT_TEMPLATE = `Extraé todos los datos de esta foto de ticket y devolvé ÚNICAMENTE un JSON válido compatible con Ticket Radar (sin markdown extra):
+{
+  "stores": [{
+    "id": "store-slug-unico",
+    "name": "Nombre del comercio y sucursal",
+    "chain": "Cadena",
+    "category": "Supermercado",
+    "address": "Dirección",
+    "city": "Ciudad",
+    "coordinates": { "lat": -34.6177, "lng": -68.3301 }
+  }],
+  "tickets": [{
+    "id": "tkt-YYYY-MM-DD-001",
+    "date": "YYYY-MM-DDTHH:mm:00-03:00",
+    "store_id": "store-slug-unico",
+    "receipt_number": "0000-00000000",
+    "currency": "ARS",
+    "payment_method": "debit_card",
+    "totals": { "subtotal_net": 0, "discounts_total": 0, "taxes_total": 0, "grand_total": 0 },
+    "taxes": [{ "type": "IVA", "label": "IVA 21%", "rate_percent": 21, "taxable_base": 0, "amount": 0 }],
+    "items": [{
+      "product_key": "marca-producto-presentacion",
+      "raw_name": "TEXTO EXACTAMENTE COMO FIGURA EN TICKET",
+      "display_name": "Nombre legible del producto",
+      "brand": "Marca",
+      "category": "Categoría",
+      "quantity": 1,
+      "unit": "u",
+      "package_size": { "value": 1, "unit": "l" },
+      "unit_price": 0,
+      "discount": 0,
+      "line_total": 0,
+      "tax_rate_percent": 21
+    }]
+  }]
+}`;
+
+    function validateAndMergeJSON(rawText) {
+      let parsed;
+      try {
+        parsed = JSON.parse(rawText.trim());
+      } catch (e) {
+        return { ok: false, error: "JSON inválido: revisá la sintaxis (comillas, llaves o comas)." };
+      }
+
+      const incomingStores = Array.isArray(parsed.stores) ? parsed.stores : (parsed.store ? [parsed.store] : []);
+      const incomingTickets = Array.isArray(parsed.tickets) ? parsed.tickets : (parsed.id && parsed.items ? [parsed] : []);
+
+      if (incomingTickets.length === 0) {
+        return { ok: false, error: "No se encontraron tickets válidos en el JSON (debe incluir 'tickets' o un objeto ticket con 'id' e 'items')." };
+      }
+
+      for (const t of incomingTickets) {
+        if (!t.id || !t.date || !t.store_id || !t.totals || !Array.isArray(t.items) || t.items.length === 0) {
+          return { ok: false, error: `El ticket "${t.id || "sin id"}" está incompleto (requiere id, date, store_id, totals e items).` };
+        }
+        for (const it of t.items) {
+          if (!it.product_key || !it.display_name || typeof it.line_total !== "number") {
+            return { ok: false, error: `Un ítem del ticket "${t.id}" no tiene product_key, display_name o line_total numérico.` };
+          }
+        }
+      }
+
+      const storeMap = getStoreMap();
+      let addedStores = 0;
+      incomingStores.forEach(s => {
+        if (s.id && s.name && !storeMap.has(s.id)) {
+          state.data.stores.push(s);
+          storeMap.set(s.id, s);
+          addedStores++;
+        }
+      });
+
+      const existingIds = new Set(state.data.tickets.map(t => t.id));
+      let addedTickets = 0;
+      let skippedTickets = 0;
+      incomingTickets.forEach(t => {
+        if (existingIds.has(t.id)) {
+          skippedTickets++;
+        } else {
+          state.data.tickets.push(t);
+          existingIds.add(t.id);
+          addedTickets++;
+        }
+      });
+
+      state.data.updated_at = new Date().toISOString();
+      saveStoredData();
+      return { ok: true, addedStores, addedTickets, skippedTickets };
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById("toast");
+      toast.textContent = msg;
+      toast.classList.remove("hidden");
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => toast.classList.add("hidden"), 3000);
+    }
+
+    function copyPromptTemplate() {
+      const ta = document.createElement("textarea");
+      ta.value = GEMINI_PROMPT_TEMPLATE;
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(GEMINI_PROMPT_TEMPLATE);
+        } else {
+          document.execCommand("copy");
+        }
+        showToast("Prompt plantilla copiado al portapapeles");
+      } catch (err) {
+        document.execCommand("copy");
+        showToast("Prompt plantilla copiado");
+      }
+      document.body.removeChild(ta);
+    }
+
+    function exportTicketsJSON() {
+      const blob = new Blob([JSON.stringify(state.data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "tickets.json";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast("Descargado tickets.json actualizado");
+    }
+
+    // =========================================================================
+    // 8. NAVIGATION, THEME & EVENT WIRING
+    // =========================================================================
+    function applyTheme(theme) {
+      state.theme = theme;
+      const html = document.documentElement;
+      if (theme === "dark") {
+        html.classList.add("dark");
+        html.classList.remove("light");
+        document.getElementById("theme-icon-sun").classList.remove("hidden");
+        document.getElementById("theme-icon-moon").classList.add("hidden");
+      } else {
+        html.classList.remove("dark");
+        html.classList.add("light");
+        document.getElementById("theme-icon-sun").classList.add("hidden");
+        document.getElementById("theme-icon-moon").classList.remove("hidden");
+      }
+      try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+      if (state.activeView === "analitica") renderAnalitica();
+    }
+
+    function switchView(view) {
+      state.activeView = view;
+      const titles = {
+        resumen: "Resumen contable",
+        productos: "Historial de productos",
+        mapa: "Mapa de comercios",
+        analitica: "Analítica de inflación e impuestos"
+      };
+      document.getElementById("page-title").textContent = titles[view] || "Ticket Radar";
+
+      document.querySelectorAll(".view-section").forEach(sec => {
+        sec.classList.toggle("hidden", sec.id !== `view-${view}`);
+      });
+
+      document.querySelectorAll(".nav-btn").forEach(btn => {
+        const active = btn.dataset.nav === view;
+        btn.style.backgroundColor = active ? "var(--ledger-accent-bg)" : "transparent";
+        btn.style.color = active ? "var(--ledger-accent)" : "var(--text-secondary)";
+      });
+
+      document.querySelectorAll(".mobile-nav-btn").forEach(btn => {
+        const active = btn.dataset.nav === view;
+        btn.style.backgroundColor = active ? "var(--ledger-accent-bg)" : "transparent";
+        btn.style.color = active ? "var(--ledger-accent)" : "var(--text-muted)";
+      });
+
+      renderCurrentView();
+    }
+
+    function renderCurrentView() {
+      document.getElementById("sidebar-ticket-count").textContent = `${state.data.tickets.length} tickets`;
+      renderPeriodOptions();
+      if (state.activeView === "resumen") renderResumen();
+      else if (state.activeView === "productos") renderProductos();
+      else if (state.activeView === "mapa") renderMapa();
+      else if (state.activeView === "analitica") renderAnalitica();
+      lucide.createIcons();
+    }
+
+    function openImportModal() {
+      document.getElementById("import-feedback").classList.add("hidden");
+      document.getElementById("clear-confirm-bar").classList.add("hidden");
+      document.getElementById("import-modal").classList.remove("hidden");
+      document.getElementById("import-modal").classList.add("flex");
+    }
+
+    function closeImportModal() {
+      document.getElementById("import-modal").classList.add("hidden");
+      document.getElementById("import-modal").classList.remove("flex");
+    }
+
+    document.addEventListener("click", e => {
+      const navBtn = e.target.closest("[data-nav]");
+      if (navBtn) {
+        switchView(navBtn.dataset.nav);
+        return;
+      }
+      const ticketBtn = e.target.closest("[data-open-ticket]");
+      if (ticketBtn) {
+        openReceiptDrawer(ticketBtn.dataset.openTicket);
+        return;
+      }
+      const prodBtn = e.target.closest("[data-open-product]");
+      if (prodBtn) {
+        openProductDrawer(prodBtn.dataset.openProduct);
+        return;
+      }
+      const storeBtn = e.target.closest("[data-open-store]");
+      if (storeBtn) {
+        openStoreDrawer(storeBtn.dataset.openStore);
+        return;
+      }
+      const chartChip = e.target.closest("[data-toggle-chart-prod]");
+      if (chartChip) {
+        const key = chartChip.dataset.toggleChartProd;
+        const idx = state.selectedAnalyticsProducts.indexOf(key);
+        if (idx >= 0 && state.selectedAnalyticsProducts.length > 1) {
+          state.selectedAnalyticsProducts.splice(idx, 1);
+        } else if (idx === -1) {
+          state.selectedAnalyticsProducts.push(key);
+        }
+        renderAnalitica();
+      }
+    });
+
+    document.getElementById("theme-toggle").addEventListener("click", () => {
+      applyTheme(state.theme === "dark" ? "light" : "dark");
+    });
+
+    document.getElementById("period-select").addEventListener("change", e => {
+      state.period = e.target.value;
+      renderCurrentView();
+    });
+
+    document.getElementById("btn-goto-products").addEventListener("click", () => switchView("productos"));
+
+    document.getElementById("product-search").addEventListener("input", e => {
+      state.filters.search = e.target.value;
+      renderProductos();
+    });
+    document.getElementById("filter-store").addEventListener("change", e => {
+      state.filters.storeId = e.target.value;
+      renderProductos();
+    });
+    document.getElementById("filter-category").addEventListener("change", e => {
+      state.filters.category = e.target.value;
+      renderProductos();
+    });
+    document.getElementById("filter-sort").addEventListener("change", e => {
+      state.filters.sort = e.target.value;
+      renderProductos();
+    });
+
+    document.getElementById("drawer-backdrop").addEventListener("click", closeAllDrawers);
+    document.getElementById("rd-close").addEventListener("click", closeAllDrawers);
+    document.getElementById("pd-close").addEventListener("click", closeAllDrawers);
+    document.getElementById("sd-close").addEventListener("click", closeAllDrawers);
+
+    document.getElementById("sidebar-import-btn").addEventListener("click", openImportModal);
+    document.getElementById("topbar-import-btn").addEventListener("click", openImportModal);
+    document.getElementById("hero-import-btn").addEventListener("click", openImportModal);
+    document.getElementById("hero-copy-prompt-btn").addEventListener("click", copyPromptTemplate);
+    document.getElementById("import-close").addEventListener("click", closeImportModal);
+    document.getElementById("import-cancel").addEventListener("click", closeImportModal);
+    document.getElementById("sidebar-export-btn").addEventListener("click", exportTicketsJSON);
+    document.getElementById("btn-copy-gemini-prompt").addEventListener("click", copyPromptTemplate);
+
+    document.getElementById("import-file-input").addEventListener("change", e => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        document.getElementById("import-json-textarea").value = ev.target.result || "";
+      };
+      reader.readAsText(file);
+    });
+
+    document.getElementById("btn-clear-all").addEventListener("click", () => {
+      document.getElementById("clear-confirm-bar").classList.remove("hidden");
+    });
+    document.getElementById("btn-clear-cancel").addEventListener("click", () => {
+      document.getElementById("clear-confirm-bar").classList.add("hidden");
+    });
+    document.getElementById("btn-clear-confirm").addEventListener("click", () => {
+      state.data = structuredClone(INITIAL_DATA);
+      state.selectedAnalyticsProducts = [];
+      state.selectedStoreId = null;
+      saveStoredData();
+      document.getElementById("clear-confirm-bar").classList.add("hidden");
+      closeImportModal();
+      renderCurrentView();
+      showToast("Historial vaciado correctamente");
+    });
+
+    document.getElementById("import-submit").addEventListener("click", () => {
+      const raw = document.getElementById("import-json-textarea").value;
+      const fb = document.getElementById("import-feedback");
+      const res = validateAndMergeJSON(raw);
+      fb.classList.remove("hidden");
+      if (!res.ok) {
+        fb.style.backgroundColor = "var(--inflation-up-bg)";
+        fb.style.color = "var(--inflation-up)";
+        fb.textContent = res.error;
+        return;
+      }
+      fb.style.backgroundColor = "var(--saving-down-bg)";
+      fb.style.color = "var(--saving-down)";
+      fb.textContent = `Importado: ${res.addedTickets} ticket(s) y ${res.addedStores} comercio(s) nuevos (${res.skippedTickets} duplicados omitidos).`;
+      renderCurrentView();
+      setTimeout(closeImportModal, 900);
+    });
+
+    // Sync remote tickets.json automatically when hosted on GitHub Pages
+    async function syncRemoteTickets() {
+      if (location.protocol !== "http:" && location.protocol !== "https:") return;
+      try {
+        const res = await fetch("./tickets.json?v=" + Date.now(), { cache: "no-store" });
+        if (!res.ok) return;
+        const remote = await res.json();
+        if (remote && Array.isArray(remote.stores) && Array.isArray(remote.tickets)) {
+          state.data = remote;
+          saveStoredData();
+          renderCurrentView();
+        }
+      } catch (e) {}
+    }
+
+    // Boot
+    applyTheme(state.theme);
+    switchView("resumen");
+    syncRemoteTickets();
+  </script>
+</body>
+</html>
